@@ -290,7 +290,7 @@ export const CinematicStage = memo(forwardRef<StageHandle, StageProps>(function 
     const nodes = Object.fromEntries(
       [
         "skyTopStop", "skyMidStop", "skyBottomStop",
-        "room", "window", "sun", "moon", "cold",
+        "room", "window", "sun", "moon", "moonPath", "cold",
         "cloudA", "cloudB", "cloudC", "bed", "message",
         "gifts", "flowers", "ringbox", "cigarette", "phone",
         "thought", "dreamScene", "quilt", "quilt-back", "stoolA", "stoolB",
@@ -336,7 +336,29 @@ export const CinematicStage = memo(forwardRef<StageHandle, StageProps>(function 
       const orbitOffsetX = Math.sin(yawRad) * 185;
       const orbitOffsetY = orbitRef.current.pitch * 4.5;
       const focusX = (frame.env.camX ?? 480) + orbitOffsetX;
-      const focusY = 515 + (frame.env.camY ?? 0) + orbitOffsetY;
+
+      /*
+       * The camera's aim point has to move with the *shape* of the frame.
+       *
+       * On a 16:9 screen the authored frame is 1849 x 1040, so a 900-tall
+       * window fills it almost exactly and the horizon lands where it was drawn.
+       * On a portrait phone the same aspect-driven frame is 720 x 1560 — and a
+       * fixed aim point of 515 then puts 400-odd pixels of empty ceiling above
+       * the cornice and crops the floor off the bottom. The picture is not zoomed
+       * wrongly; it is being aimed at the same world point from a much taller
+       * window.
+       *
+       * So the aim is biased toward the composition's centre by an amount that
+       * grows with the extra height: nothing changes on a wide screen, and a tall
+       * screen is pushed down to the room rather than left staring at the ceiling.
+       */
+      const baseRef = baseFrame(width, height);
+      const extraHeight = Math.max(0, baseRef.height - baseRef.width / (16 / 9));
+      // Kept deliberately small: the ceiling and cornice now *fill* the top of a
+      // portrait frame, so the aim only needs a nudge to keep the window clear of
+      // the toolbar at the top and the rug in shot at the bottom.
+      const tallBias = extraHeight * 0.018;
+      const focusY = 515 + (frame.env.camY ?? 0) + orbitOffsetY + tallBias;
 
       const shotBox: ViewBox = {
         x: focusX - vbW / 2,
@@ -472,6 +494,9 @@ export const CinematicStage = memo(forwardRef<StageHandle, StageProps>(function 
       // Strict Sun vs Moon mutual exclusion + Clouds gated by condition
       setOpacity("sun", auth.sun);
       setOpacity("moon", auth.moon);
+      // The moon's path on the water is *made* of moonlight, so it cannot
+      // outlive it: it fades with the moon and stays out of a rainy night.
+      setOpacity("moonPath", auth.moon * 0.9 * (1 - auth.rain * 0.6));
       setOpacity("cloudA", auth.clouds * 0.55);
       setOpacity("cloudB", auth.clouds * 0.45);
       setOpacity("cloudC", auth.clouds * 0.4);
@@ -974,6 +999,45 @@ export const CinematicStage = memo(forwardRef<StageHandle, StageProps>(function 
               <stop offset="100%" stopColor="#0b0914" stopOpacity="0" />
             </radialGradient>
 
+            {/*
+              Exterior atmosphere. Kept deliberately separate from the room's
+              own light: outside is cold, blue and far away, inside is amber.
+              Every layer below is tinted from the live sky palette, so a snowy
+              night, a clear night and a rainy night all stay coherent.
+            */}
+            <radialGradient id="moon-limb" cx="0.38" cy="0.34" r="0.78">
+              <stop offset="0%" stopColor="#fff8e6" stopOpacity="0.9" />
+              <stop offset="55%" stopColor="#f7e8c8" stopOpacity="0" />
+              <stop offset="100%" stopColor="#c9b795" stopOpacity="0.55" />
+            </radialGradient>
+
+            <linearGradient id="haze-up" gradientUnits="userSpaceOnUse" x1="0" y1="502" x2="0" y2="352">
+              <stop offset="0%" stopColor="#8f86b4" stopOpacity="0" />
+              <stop offset="50%" stopColor="#9c93c4" stopOpacity="0.14" />
+              <stop offset="100%" stopColor="#b3a9d2" stopOpacity="0.26" />
+            </linearGradient>
+
+            <linearGradient id="lake-grad" gradientUnits="userSpaceOnUse" x1="0" y1="448" x2="0" y2="534">
+              <stop offset="0%" stopColor="#57688f" />
+              <stop offset="26%" stopColor="#43517a" />
+              <stop offset="100%" stopColor="#232a45" />
+            </linearGradient>
+
+            <linearGradient id="far-hill" gradientUnits="userSpaceOnUse" x1="0" y1="360" x2="0" y2="470">
+              <stop offset="0%" stopColor="#3b3459" />
+              <stop offset="100%" stopColor="#2a2442" />
+            </linearGradient>
+
+            <linearGradient id="near-hill" gradientUnits="userSpaceOnUse" x1="0" y1="494" x2="0" y2="580">
+              <stop offset="0%" stopColor="#1e1832" />
+              <stop offset="100%" stopColor="#0f0b19" />
+            </linearGradient>
+
+            <linearGradient id="moon-path" gradientUnits="userSpaceOnUse" x1="0" y1="448" x2="0" y2="534">
+              <stop offset="0%" stopColor="#fbebc6" stopOpacity="0.55" />
+              <stop offset="100%" stopColor="#fbebc6" stopOpacity="0.05" />
+            </linearGradient>
+
             <radialGradient id="lamp-radial">
               <stop stopColor="#ffd788" stopOpacity="0.45" />
               <stop offset="0.55" stopColor="#f5b868" stopOpacity="0.16" />
@@ -985,10 +1049,138 @@ export const CinematicStage = memo(forwardRef<StageHandle, StageProps>(function 
               <stop offset="1" stopColor="#ffe7b2" stopOpacity="0" />
             </radialGradient>
 
-            <pattern id="wallpaper" width="84" height="84" patternUnits="userSpaceOnUse">
-              <path d="M42 0v84" stroke="#9e82a6" strokeWidth="1" opacity="0.11" />
-              <path d="M39 40l3-4 3 4-3 4Z" fill="#d3b8cb" opacity="0.08" />
+            {/*
+              Damask. A real paper has a motif, a trellis behind it and a stripe
+              rhythm; the old pattern was one hairline and a lozenge, which at
+              caption distance read as a flat wall. This is a half-drop repeat —
+              each row offset by half a tile — so the eye never finds a grid.
+            */}
+            <pattern id="wallpaper" width="96" height="112" patternUnits="userSpaceOnUse">
+              {/* fine vertical stripe, the paper's ground rhythm */}
+              <path d="M0 0v112M96 0v112" stroke="#8f7298" strokeWidth="1.4" opacity="0.075" />
+              <path d="M48 0v112" stroke="#8f7298" strokeWidth="0.8" opacity="0.05" />
+              {/* trellis, very faint, so the motif has something to sit against */}
+              <g stroke="#a98cb2" strokeWidth="0.9" opacity="0.05" fill="none">
+                <path d="M0 56 L48 0 L96 56 L48 112 Z" />
+              </g>
+              {/* the motif: a small flowering sprig, half-dropped between rows */}
+              <g opacity="0.11">
+                <g stroke="#d9bfd2" strokeWidth="1.5" fill="none" strokeLinecap="round">
+                  <path d="M48 74v18" />
+                  <path d="M48 84q-9-4-11-13" />
+                  <path d="M48 80q9-3 11-12" />
+                  <path d="M48 92q-7 2-9 9" />
+                </g>
+                <g fill="#e3cadb">
+                  <ellipse cx="36" cy="70" rx="3.1" ry="4.6" transform="rotate(-24 36 70)" />
+                  <ellipse cx="60" cy="67" rx="3.1" ry="4.6" transform="rotate(24 60 67)" />
+                  <ellipse cx="43" cy="58" rx="2.4" ry="3.6" transform="rotate(-14 43 58)" />
+                </g>
+                <circle cx="48" cy="73" r="2.1" fill="#efd9e6" />
+              </g>
+              <g opacity="0.075" transform="translate(48 56)">
+                <path d="M0 26 L0 8" stroke="#d9bfd2" strokeWidth="1.2" />
+                <path d="M0 16 q7 -3 9 -10" stroke="#d9bfd2" strokeWidth="1.1" fill="none" />
+                <ellipse cx="10" cy="5" rx="2.2" ry="3.4" />
+              </g>
             </pattern>
+
+            {/*
+              Wall light. One lamp on the left, a cold window in the middle:
+              the wall is warm and bright toward the nightstand, cool under the
+              glass, and drops off in both corners. Painted over the paper.
+            */}
+            <radialGradient id="wall-light" cx="0.09" cy="0.62" r="0.72">
+              <stop offset="0%" stopColor="#c8a08c" stopOpacity="0.26" />
+              <stop offset="32%" stopColor="#a98a9c" stopOpacity="0.13" />
+              <stop offset="68%" stopColor="#3a2c46" stopOpacity="0" />
+            </radialGradient>
+
+            <radialGradient id="wall-corner" cx="0.5" cy="0.42" r="0.78">
+              <stop offset="0%" stopColor="#1a1326" stopOpacity="0" />
+              <stop offset="62%" stopColor="#1a1326" stopOpacity="0.10" />
+              <stop offset="100%" stopColor="#120d1c" stopOpacity="0.42" />
+            </radialGradient>
+
+            <linearGradient id="wall-high" gradientUnits="userSpaceOnUse" x1="0" y1="-200" x2="0" y2="900">
+              <stop offset="0%" stopColor="#0d0916" stopOpacity="0.42" />
+              <stop offset="100%" stopColor="#0d0916" stopOpacity="0" />
+            </linearGradient>
+
+            {/*
+              A night ceiling. It sits a full step *below* the wall in value —
+              light comes from the room, so the plane above the cornice is the
+              last thing it reaches. Made brighter than the wall it read as a
+              grey lid bolted over the picture.
+            */}
+            <linearGradient id="ceiling" gradientUnits="userSpaceOnUse" x1="0" y1="-4600" x2="0" y2="40">
+              <stop offset="0%" stopColor="#0e0a17" />
+              <stop offset="55%" stopColor="#171122" />
+              <stop offset="86%" stopColor="#221a2e" />
+              {/* The last stop is the wall's own value under the cornice, so the
+                  two planes meet without a seam at any camera distance. */}
+              <stop offset="100%" stopColor="#2b2236" />
+            </linearGradient>
+
+            {/* Cove light: warm at the lamp end of the room, cooling across. */}
+            {/* The photograph prints themselves: small landscapes, not flat fields. */}
+            <linearGradient id="photo-a" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#3d3358" />
+              <stop offset="52%" stopColor="#6b4f6e" />
+              <stop offset="100%" stopColor="#a87d80" />
+            </linearGradient>
+            <linearGradient id="photo-b" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#2f2a4c" />
+              <stop offset="100%" stopColor="#6a5478" />
+            </linearGradient>
+            <linearGradient id="photo-c" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#232a4a" />
+              <stop offset="60%" stopColor="#4a4a72" />
+              <stop offset="100%" stopColor="#7d6a86" />
+            </linearGradient>
+
+            {/* The rug's pile: a broad sheen that rolls from the far edge. */}
+            <linearGradient id="rug-light" gradientUnits="userSpaceOnUse" x1="470" y1="890" x2="1200" y2="986">
+              <stop offset="0%" stopColor="#7b5f80" stopOpacity="0.55" />
+              <stop offset="55%" stopColor="#6a4f70" stopOpacity="0.2" />
+              <stop offset="100%" stopColor="#2b1c33" stopOpacity="0.55" />
+            </linearGradient>
+
+            <linearGradient id="rug-field" gradientUnits="userSpaceOnUse" x1="500" y1="900" x2="1170" y2="974">
+              <stop offset="0%" stopColor="#593f63" stopOpacity="0.9" />
+              <stop offset="60%" stopColor="#3a2a46" stopOpacity="0.6" />
+              <stop offset="100%" stopColor="#241a2d" stopOpacity="0.8" />
+            </linearGradient>
+
+            <linearGradient id="rug-sheen" gradientUnits="userSpaceOnUse" x1="835" y1="874" x2="835" y2="990">
+              <stop offset="0%" stopColor="#0b0714" stopOpacity="0.34" />
+              <stop offset="46%" stopColor="#0b0714" stopOpacity="0" />
+              <stop offset="78%" stopColor="#d3b0c2" stopOpacity="0.10" />
+              <stop offset="100%" stopColor="#d3b0c2" stopOpacity="0" />
+            </linearGradient>
+
+            <linearGradient id="cove-wash" gradientUnits="userSpaceOnUse" x1="0" y1="92" x2="0" y2="452">
+              <stop offset="0%" stopColor="#f7d9a6" stopOpacity="0.13" />
+              <stop offset="34%" stopColor="#e8b98c" stopOpacity="0.05" />
+              <stop offset="100%" stopColor="#f7d9a6" stopOpacity="0" />
+            </linearGradient>
+
+            <linearGradient id="shelf-wood" gradientUnits="userSpaceOnUse" x1="1680" y1="470" x2="1830" y2="470">
+              <stop offset="0%" stopColor="#5a3a23" />
+              <stop offset="55%" stopColor="#452a19" />
+              <stop offset="100%" stopColor="#2e1b10" />
+            </linearGradient>
+
+            <linearGradient id="wainscot" gradientUnits="userSpaceOnUse" x1="0" y1="656" x2="0" y2="804">
+              <stop offset="0%" stopColor="#2f2540" />
+              <stop offset="100%" stopColor="#211a2f" />
+            </linearGradient>
+
+            <linearGradient id="floor-sheen" gradientUnits="userSpaceOnUse" x1="0" y1="838" x2="0" y2="1500">
+              <stop offset="0%" stopColor="#a98a9c" stopOpacity="0.12" />
+              <stop offset="38%" stopColor="#a98a9c" stopOpacity="0.03" />
+              <stop offset="100%" stopColor="#0b0714" stopOpacity="0.4" />
+            </linearGradient>
 
             <linearGradient id="wood-floor" gradientUnits="userSpaceOnUse" x1="0" y1="838" x2="0" y2="1838">
               <stop offset="0%" stopColor="#2f2433" />
@@ -1011,16 +1203,42 @@ export const CinematicStage = memo(forwardRef<StageHandle, StageProps>(function 
             </mask>
           </defs>
 
-          {/* Continuous Exterior Sky behind Window Panes */}
+          {/*
+            ── THE VIEW OUTSIDE ────────────────────────────────────────────────
+            The window used to open onto two flat bands of hill. This is a painted
+            landscape with real depth, composed to the strip the panes actually
+            expose (y 148–562) and to the film's own camera, which frames roughly
+            x 280–1160:
+
+              sky and haze → moon and its halo → far ridge → forested shore →
+              the lake and the moon's broken path → near bank, cottage, ruin
+
+            The tonal rule is what makes it read as a window: everything outside
+            sits a value *below* the room's wall, and the only warm note in the
+            whole view is the cottage window. The valley is dark and blue, the
+            room amber — two different worlds with glass between them.
+          */}
           <rect x="-1200" y="-600" width="4600" height="2200" fill="url(#sky-grad)" />
 
-          {/* Moon (mutually exclusive with Sun) */}
+          {/*
+            The moon. High enough to sit in the upper pane, and clear of the
+            mullions at x 525 / 755 / 985 and y 352 so the frame never slices it.
+            The halo does most of the work: a real moon is small, its light is
+            enormous.
+          */}
           <g data-node="moon">
-            <circle cx="805" cy="245" r="145" fill="url(#moon-halo)" />
-            <path
-              d="M824 190 C776 196 768 250 806 276 C770 272 748 240 760 214 C774 186 804 180 824 190 Z"
-              fill="#f5e3bf"
-            />
+            <circle cx="700" cy="208" r="255" fill="url(#moon-halo)" />
+            <circle cx="700" cy="208" r="126" fill="url(#moon-halo)" />
+            <circle cx="700" cy="208" r="72" fill="#f9efd6" opacity="0.13" />
+            <circle cx="700" cy="208" r="35" fill="#fdf4de" />
+            <circle cx="700" cy="208" r="35" fill="url(#moon-limb)" />
+            {/* Maria — the faint grey plains that make a moon a moon. */}
+            <g fill="#cdb995" opacity="0.45">
+              <ellipse cx="690" cy="199" rx="9" ry="6" />
+              <ellipse cx="707" cy="212" rx="7" ry="5" />
+              <ellipse cx="695" cy="221" rx="5" ry="4" />
+              <ellipse cx="711" cy="199" rx="4" ry="3" />
+            </g>
           </g>
 
           {/* Sun & Angled Sunbeams (mutually exclusive with Moon) */}
@@ -1046,73 +1264,372 @@ export const CinematicStage = memo(forwardRef<StageHandle, StageProps>(function 
             <path d="M935 270c-22-1-25-22-6-28c-4-22 24-33 37-16c18-24 47-10 45 12c29-1 33 30 8 32Z" />
           </g>
 
-          {/* Exterior Rolling Hills & Distant Trees visible through Window */}
+          {/*
+            ── LAND, BACK TO FRONT ───────────────────────────────────────────
+
+            Four planes, each a step darker than the one behind it. That gradient
+            is the whole illusion of depth: at this scale nothing else carries it
+            as cheaply or as convincingly.
+          */}
           <path
-            d="M360 520 Q490 455 620 500 Q760 445 900 498 Q1030 458 1160 515 V620 H360 Z"
-            fill="#473a58"
-            opacity="0.65"
+            d="M100 404 Q240 372 380 392 Q520 412 660 380 Q800 348 940 384 Q1080 418 1220 384
+               Q1300 366 1400 376 V620 H100 Z"
+            fill="url(#far-hill)"
           />
+          {/* A thread of cold light along the crest — the sky, catching snow. */}
           <path
-            d="M360 550 Q510 495 660 538 Q810 490 960 535 Q1070 500 1160 545 V620 H360 Z"
-            fill="#2d263e"
+            d="M100 404 Q240 372 380 392 Q520 412 660 380 Q800 348 940 384 Q1080 418 1220 384
+               Q1300 366 1400 376"
+            fill="none"
+            stroke="#8b83b3"
+            strokeWidth="2.2"
+            opacity="0.5"
           />
+
+          {/*
+            The far shore. A forest at this distance is a silhouette, not a row of
+            trees: one dark mass with an irregular crown. Where its foot meets the
+            water the two darks are almost equal — that soft edge is what makes
+            the water look like water rather than a blue stripe.
+          */}
+          <path
+            d="M100 452 Q140 440 176 448 Q208 428 244 444 Q278 432 312 446 Q348 434 384 448
+               Q420 438 456 450 Q492 440 528 450 Q564 441 600 451 Q636 442 672 450
+               Q708 440 744 449 Q780 439 816 448 Q852 438 888 447 Q924 437 960 448
+               Q996 440 1032 450 Q1068 441 1104 449 Q1140 439 1176 448 Q1212 438 1248 447
+               Q1284 439 1320 449 Q1360 441 1400 447 V600 H100 Z"
+            fill="#1d1833"
+          />
+          {/* A few crowns lifting clear of the mass, so the edge is never a saw. */}
+          <g fill="#1d1833">
+            <path d="M296 442 L306 412 L316 442 Z" />
+            <path d="M332 446 L342 420 L352 446 Z" />
+            <path d="M686 446 L695 418 L704 446 Z" />
+            <path d="M902 442 L911 414 L920 442 Z" />
+            <path d="M938 444 L947 422 L956 444 Z" />
+            <path d="M1178 444 L1187 418 L1196 444 Z" />
+          </g>
+
+          {/*
+            The lake. Nothing reflects a sky more literally than still water, so
+            its top edge takes the sky's own light and it darkens as it comes
+            forward — the inverse of the land, which darkens going back.
+          */}
+          <path d="M100 448 H1400 V534 H100 Z" fill="url(#lake-grad)" />
+          <g data-node="moonPath">
+            {/*
+              The moon's path. Water is never a mirror: it breaks the light into
+              short dashes. Authored as a stack of soft ellipses that widen and
+              thin as they approach, so it shimmers instead of stepping.
+
+              Its vertical extent is confined to the band between the shore (452)
+              and the near bank (516) — the only water the pane actually shows.
+            */}
+            <g fill="url(#moon-path)">
+              <ellipse cx="700" cy="454" rx="9" ry="1.2" />
+              <ellipse cx="699" cy="459" rx="13" ry="1.4" />
+              <ellipse cx="699" cy="465" rx="18" ry="1.6" />
+              <ellipse cx="698" cy="472" rx="24" ry="1.9" />
+              <ellipse cx="697" cy="480" rx="31" ry="2.2" />
+              <ellipse cx="696" cy="489" rx="39" ry="2.6" />
+              <ellipse cx="694" cy="499" rx="48" ry="3" />
+              <ellipse cx="692" cy="511" rx="58" ry="3.5" />
+            </g>
+            {/* Broken highlights riding the path — this is what reads as water. */}
+            <g fill="#fbebc6" opacity="0.34">
+              <rect x="693" y="462" width="12" height="1.2" rx="0.6" />
+              <rect x="706" y="470" width="9" height="1.3" rx="0.65" />
+              <rect x="684" y="479" width="16" height="1.4" rx="0.7" />
+              <rect x="712" y="487" width="12" height="1.5" rx="0.75" />
+              <rect x="676" y="497" width="20" height="1.7" rx="0.85" />
+              <rect x="722" y="505" width="16" height="1.8" rx="0.9" />
+              <rect x="662" y="514" width="26" height="2" rx="1" />
+            </g>
+            {/* Still-water ripples either side of the path: thin, cool, quiet. */}
+            <g stroke="#8e97be" strokeWidth="1" opacity="0.16" fill="none">
+              <path d="M240 462 H340 M500 470 H600 M880 466 H980 M1100 474 H1200" />
+              <path d="M290 490 H390 M820 486 H920 M1160 496 H1260" />
+              <path d="M410 514 H530 M940 512 H1060" />
+            </g>
+            {/* The cottage light reaching the water — one warm stroke, held back. */}
+            <g fill="#f6c983" opacity="0.14">
+              <ellipse cx="914" cy="514" rx="14" ry="2" />
+              <ellipse cx="914" cy="521" rx="24" ry="2.4" />
+              <ellipse cx="914" cy="529" rx="38" ry="3" />
+            </g>
+          </g>
+
+          {/*
+            Near bank. The darkest thing outside, which is what puts the lake
+            back. It overlaps the water's foot so the two landmasses are one
+            continuous shore rather than stacked bands.
+          */}
+          <path
+            d="M100 512 Q230 498 350 510 Q480 524 610 508 Q750 492 880 512 Q1010 532 1140 514
+               Q1260 498 1400 512 V700 H100 Z"
+            fill="url(#near-hill)"
+          />
+          {/* Bank grass catching a little of the moon. */}
+          <path
+            d="M100 512 Q230 498 350 510 Q480 524 610 508 Q750 492 880 512 Q1010 532 1140 514
+               Q1260 498 1400 512"
+            fill="none"
+            stroke="#6f6690"
+            strokeWidth="1.5"
+            opacity="0.36"
+          />
+
+          {/*
+            Firs. Layered tiers rather than one triangle — a fir reads by its
+            stacked silhouette, and at this size that is all there is to read.
+            Placed to frame the lake, never to fence it off.
+          */}
+          <g fill="#120e1e">
+            <path d="M214 524 L224 482 L234 524 Z" />
+            <path d="M209 504 L224 466 L239 504 Z" />
+            <path d="M203 484 L224 448 L245 484 Z" />
+            <rect x="221" y="518" width="5" height="14" />
+            <path d="M266 530 L279 490 L292 530 Z" />
+            <path d="M262 510 L279 474 L296 510 Z" />
+            <path d="M258 492 L279 458 L300 492 Z" />
+            <rect x="276" y="524" width="5" height="16" />
+            <path d="M1188 526 L1201 486 L1214 526 Z" />
+            <path d="M1184 506 L1201 470 L1218 506 Z" />
+            <path d="M1180 488 L1201 454 L1222 488 Z" />
+            <rect x="1198" y="520" width="5" height="16" />
+            <path d="M1246 528 L1258 494 L1270 528 Z" />
+            <path d="M1242 510 L1258 476 L1274 510 Z" />
+            <path d="M1238 492 L1258 458 L1278 492 Z" />
+            <rect x="1255" y="522" width="5" height="14" />
+          </g>
+          {/* Snow held on the north faces. */}
+          <g stroke="#6f6690" strokeWidth="1.3" opacity="0.3" fill="none">
+            <path d="M209 504 L224 470 M203 484 L222 452" />
+            <path d="M1184 506 L1201 474 M1180 488 L1200 456" />
+          </g>
+
+          {/*
+            The cottage, on the near bank clear of the curtains and the mullions.
+            One lit window is the only warm thing in the entire view, and the only
+            evidence that anyone lives out here.
+          */}
+          <g>
+            <rect x="884" y="500" width="52" height="28" fill="#221a30" />
+            <path d="M876 502 L910 478 L944 502 Z" fill="#161022" />
+            <rect x="938" y="484" width="6" height="16" fill="#2a2140" />
+            <rect x="908" y="509" width="12" height="12" fill="#f8cf8b" />
+            <circle cx="914" cy="515" r="21" fill="#f5c37c" opacity="0.10" />
+            <rect x="892" y="512" width="8" height="9" fill="#140f1f" />
+            {/* smoke, held to a single quiet thread */}
+            <path
+              d="M941 480 Q936 468 941 458 Q946 448 941 438"
+              fill="none"
+              stroke="#6a6489"
+              strokeWidth="1.6"
+              opacity="0.28"
+              strokeLinecap="round"
+            />
+          </g>
+
+          {/*
+            A ruined stone arch on the far side of the water. It is small, it is
+            almost black, and it is the sort of thing a valley like this would
+            actually keep — one more plane, one more sign of age.
+          */}
+          <g fill="#171226">
+            <path d="M1046 512 V488 Q1062 474 1078 488 V512 H1068 V492 Q1062 486 1056 492 V512 Z" />
+            <rect x="1040" y="508" width="44" height="5" rx="1.5" />
+            <path d="M1084 512 V498 Q1090 492 1096 498 V512 Z" />
+          </g>
+
+          {/*
+            Low haze on the horizon, drawn *in front of* the land. A cold night
+            does exactly this to distance: the far edge goes soft while the near
+            bank stays hard.
+          */}
+          <rect x="100" y="352" width="1300" height="150" fill="url(#haze-up)" pointerEvents="none" />
 
           {/* Bedroom Back Wall + Wainscoting + Perspective Wooden Floor */}
           <g data-node="room3d" opacity="0" />
           <g data-node="room">
             <g mask="url(#room-cutout)">
-              <rect x="-1200" y="-2400" width="4600" height="3235" fill="#362c45" />
-              <rect x="-1200" y="-2400" width="4600" height="3235" fill="url(#wallpaper)" />
-              {/* Architectural wainscot molding */}
-              <path d="M-1200 660 H3400" stroke="#644e69" strokeWidth="4" opacity="0.55" />
-              <rect x="-1200" y="662" width="4600" height="162" fill="#2d243b" opacity="0.55" />
+              <rect x="-3000" y="-9000" width="6800" height="9835" fill="#362c45" />
+              <rect x="-3000" y="-9000" width="6800" height="9835" fill="url(#wallpaper)" />
+
+              {/*
+                The wall's own light. A room lit by one lamp is never evenly lit:
+                the wall brightens toward the lamp, cools and drops away in the
+                corners, and darkens under the ceiling. These three gradients are
+                what stop the back wall reading as a flat purple panel.
+
+                They are painted *over* the paper, so the damask stays legible
+                where the light is strongest and sinks into shadow where it is
+                not — which is exactly how a real wall behaves.
+              */}
+              <rect x="-3000" y="-9000" width="6800" height="9835" fill="url(#wall-light)" />
+              <rect x="-3000" y="-9000" width="6800" height="9835" fill="url(#wall-corner)" />
+              <rect x="-3000" y="-9000" width="6800" height="9860" fill="url(#wall-high)" />
+
+              {/*
+                Chair rail and panel moulding. A wainscot wall is built, not
+                painted: there is a rail you could put a glass on, a darker field
+                under it, and shallow shadow lines where each panel meets. The
+                rail used to be a single 4px stroke at 55% — which read as a
+                scratch across the wall rather than as carpentry.
+              */}
+              <rect x="-1200" y="656" width="4600" height="148" fill="url(#wainscot)" />
+              {/* panel shadows, one per bay, running the width of the wall */}
+              {[-1020, -760, -500, -240, 20, 280, 540, 800, 1060, 1320, 1580, 1840, 2100, 2360].map((px) => (
+                <g key={px}>
+                  <rect
+                    x={px}
+                    y="672"
+                    width="222"
+                    height="116"
+                    rx="3"
+                    fill="none"
+                    stroke="#20182c"
+                    strokeWidth="2"
+                    opacity="0.35"
+                  />
+                  <rect
+                    x={px + 2}
+                    y="674"
+                    width="218"
+                    height="112"
+                    rx="2"
+                    fill="none"
+                    stroke="#6c5573"
+                    strokeWidth="1.2"
+                    opacity="0.28"
+                  />
+                </g>
+              ))}
+              {/* the rail itself: a lit top edge over a shadowed underside */}
+              <rect x="-1200" y="648" width="4600" height="10" fill="#7b6183" />
+              <rect x="-1200" y="658" width="4600" height="6" fill="#20182c" opacity="0.5" />
+              <path d="M-1200 648.5 H3400" stroke="#a4879f" strokeWidth="1.2" opacity="0.5" />
             </g>
 
-            {/* Baseboard trim separating Wall & Floor */}
-            <rect x="-1200" y="820" width="4600" height="18" fill="#4b384e" />
-            <path d="M-1200 820 H3400" stroke="#8f6e86" strokeWidth="2" opacity="0.4" />
+            {/*
+              ── CEILING AND CORNICE ──────────────────────────────────────────
+              The film's camera is almost level, so the ceiling is only ever a
+              band across the top — but a room *without* one is a wall that
+              carries on for ever, which is exactly what the top of the frame
+              used to be. A plaster cornice and a picture rail below it give the
+              room a lid and give the frame a piece of architecture to sit under.
+            */}
+            {/* the ceiling sits just inside the top of frame, so it reads as a lid */}
+            <rect x="-3000" y="-9000" width="6800" height="9046" fill="url(#ceiling)" />
+            {/* cornice: stepped mouldings, catching the room's light from below */}
+            <rect x="-1200" y="34" width="4600" height="34" fill="#40314f" />
+            <rect x="-1200" y="68" width="4600" height="20" fill="#33273f" />
+            <rect x="-1200" y="88" width="4600" height="10" fill="#241b31" />
+            <path d="M-1200 34 H3400" stroke="#9a86ad" strokeWidth="2.8" opacity="0.5" />
+            <path d="M-1200 92 H3400" stroke="#c0a9c9" strokeWidth="1.4" opacity="0.24" />
+            {/* picture rail below the cornice — thin, and what a real wall has */}
+            <rect x="-1200" y="102" width="4600" height="6" fill="#4d3c5e" />
+            <path d="M-1200 102 H3400" stroke="#a48fb3" strokeWidth="1.2" opacity="0.3" />
+            {/* The join, treated as what it is: a shadow gap under a lit cornice. */}
+            <rect x="-1200" y="30" width="4600" height="10" fill="#0b0714" opacity="0.45" />
 
-            {/* Perspective Wooden Floor */}
+            {/*
+              ── COVE LIGHT ───────────────────────────────────────────────────
+              A hidden strip behind the cornice, washing the top of the wall.
+              This is the one piece of "fancy" the room gets: it is what a
+              well-built room does at night, it costs a gradient, and — unlike a
+              pendant — it can never hang in front of a line of lyrics.
+            */}
+            <rect x="-1200" y="92" width="4600" height="360" fill="url(#cove-wash)" />
+            <rect x="-1200" y="92" width="4600" height="3" fill="#f7d9a6" opacity="0.22" />
+
+            {/* Baseboard trim separating Wall & Floor — a skirting with a shadow */}
+            <rect x="-1200" y="804" width="4600" height="30" fill="#4b384e" />
+            <path d="M-1200 806 H3400" stroke="#a1849b" strokeWidth="2.4" opacity="0.5" />
+            <rect x="-1200" y="830" width="4600" height="10" fill="#120d1c" opacity="0.55" />
+
+            {/*
+              Perspective Wooden Floor.
+
+              Plank seams converge toward a vanishing point on the room's centre
+              line, and the floor darkens away from the window light while the
+              lamp's pool stays warm in front of the nightstand. The old floor was
+              three evenly-spaced horizontal rules, which is the one thing a plank
+              floor never does.
+            */}
             <rect x="-1200" y="838" width="4600" height="2400" fill="url(#wood-floor)" />
-            {/* Perspective wooden plank seams converging toward room vanishing point */}
+            <rect x="-1200" y="838" width="4600" height="2400" fill="url(#floor-sheen)" />
             {[-400, -150, 100, 320, 520, 720, 920, 1120, 1340, 1580, 1840, 2100].map(
               (fx) => (
-                <line
-                  key={fx}
-                  x1={fx}
-                  y1="838"
-                  x2={fx + (fx - 840) * 0.48}
-                  y2="1320"
-                  stroke="#18121f"
-                  strokeWidth="1.6"
-                  opacity="0.45"
-                />
+                <g key={fx}>
+                  {/* the seam, and the light catching its far edge */}
+                  <line
+                    x1={fx}
+                    y1="838"
+                    x2={fx + (fx - 840) * 0.48}
+                    y2="1320"
+                    stroke="#150f1d"
+                    strokeWidth="2.2"
+                    opacity="0.5"
+                  />
+                  <line
+                    x1={fx + 2.4}
+                    y1="838"
+                    x2={fx + 2.4 + (fx - 840) * 0.48}
+                    y2="1320"
+                    stroke="#6a5069"
+                    strokeWidth="1"
+                    opacity="0.22"
+                  />
+                </g>
               ),
             )}
-            <path d="M-1200 905 H3400 M-1200 985 H3400 M-1200 1085 H3400" stroke="#18121f" strokeWidth="1.2" opacity="0.32" />
+            {/* Board ends, spaced by perspective rather than by a ruler. */}
+            <g stroke="#150f1d" strokeWidth="1.4" opacity="0.34">
+              <path d="M-1200 878 H3400 M-1200 924 H3400 M-1200 984 H3400 M-1200 1058 H3400 M-1200 1152 H3400" />
+            </g>
+            <g stroke="#6a5069" strokeWidth="0.9" opacity="0.16">
+              <path d="M-1200 880.5 H3400 M-1200 926.5 H3400 M-1200 986.5 H3400 M-1200 1060.5 H3400" />
+            </g>
 
-            {/* Woven Oval Bedroom Area Rug */}
-            <ellipse
-              cx="835"
-              cy="932"
-              rx="360"
-              ry="58"
-              fill="#4b3854"
-              stroke="#795c7c"
-              strokeWidth="3"
-              opacity="0.88"
-            />
-            <ellipse
-              cx="835"
-              cy="932"
-              rx="325"
-              ry="46"
-              fill="none"
-              stroke="#a8889e"
-              strokeWidth="1.5"
-              strokeDasharray="6 7"
-              opacity="0.45"
-            />
+            {/*
+              The rug. It used to be one flat lavender ellipse with a dashed
+              ring, which is what a placeholder looks like. A woven rug is read
+              from its bands: a deep border, two hairlines inside it, a field,
+              and then a pile that catches light along the near edge and sinks
+              into shadow at the far one — because a rug on a floor is a
+              *gradient*, not a fill.
+            */}
+            <g>
+              {/* contact shadow under the whole thing */}
+              <ellipse cx="835" cy="944" rx="378" ry="62" fill="#0b0714" opacity="0.4" />
+              {/* outer band */}
+              <ellipse cx="835" cy="932" rx="366" ry="59" fill="#543d5d" />
+              <ellipse cx="835" cy="932" rx="366" ry="59" fill="url(#rug-light)" />
+              {/* border hairlines */}
+              <ellipse cx="835" cy="932" rx="352" ry="54" fill="none" stroke="#c8a6b8" strokeWidth="2" opacity="0.5" />
+              <ellipse cx="835" cy="932" rx="342" ry="50" fill="none" stroke="#8d6f92" strokeWidth="1.4" opacity="0.55" />
+              {/* field */}
+              <ellipse cx="835" cy="932" rx="330" ry="45" fill="#453250" />
+              <ellipse cx="835" cy="932" rx="330" ry="45" fill="url(#rug-field)" />
+              {/* inner medallion, drawn as a ring of small diamonds */}
+              <ellipse cx="835" cy="932" rx="286" ry="36" fill="none" stroke="#a3809f" strokeWidth="1.2" strokeDasharray="2 9" opacity="0.5" />
+              <g fill="#b18fa8" opacity="0.42">
+                {[-240, -160, -80, 0, 80, 160, 240].map((dx) => (
+                  <path
+                    key={dx}
+                    d={`M${835 + dx} 926 l7 6 l-7 6 l-7 -6 Z`}
+                  />
+                ))}
+              </g>
+              {/* pile: the near edge catches the room light, the far edge does not */}
+              <ellipse cx="835" cy="932" rx="366" ry="59" fill="url(#rug-sheen)" />
+              {/* fringe on the two short ends */}
+              <g stroke="#a8889e" strokeWidth="1.6" opacity="0.4" strokeLinecap="round">
+                <path d="M472 928 l-14 4 M477 936 l-15 3 M483 943 l-14 2" />
+                <path d="M1198 928 l14 4 M1193 936 l15 3 M1187 943 l14 2" />
+              </g>
+            </g>
 
             {/* Bedside Nightstand, Glowing Warm Lamp, Books & Plant (Left Cozy Zone) */}
             <g transform="translate(80 610)">
@@ -1147,48 +1664,185 @@ export const CinematicStage = memo(forwardRef<StageHandle, StageProps>(function 
               <rect x="-16" y="26" width="38" height="14" rx="2" transform="rotate(-8)" fill="#ede0cf" stroke="#9d8585" strokeWidth="1.2" />
             </g>
 
-            {/* Framed Teddy Romantic Memory Gallery Wall (Above Diagonal Bed) */}
+            {/*
+              ── THE MEMORY WALL ────────────────────────────────────────────────
+              Three photographs, hung as people actually hang them: two on a level
+              with a third a little high, close enough that they read as one
+              group. Each carries a lamp-lit mat, a proper frame with a bevel, and
+              a photograph that is a *scene* — a pair of teddies in a landscape —
+              rather than two circles on a rectangle.
+            */}
             <g transform="translate(1365 385)">
               <circle data-node="photoGlow" cx="145" cy="55" r="165" fill="url(#photo-spot)" opacity="0" />
-              {/* Frame 1: Smiling Cheek-to-Cheek Polaroid */}
-              <g transform="translate(0 12) rotate(-3)">
-                <rect width="78" height="86" rx="5" fill="#f3e6da" stroke="#704a36" strokeWidth="4" />
-                <rect x="8" y="8" width="62" height="58" fill="#463458" />
-                <circle cx="28" cy="36" r="11" fill="#e2be90" />
-                <circle cx="50" cy="37" r="11" fill="#dcbcd8" />
-                <circle cx="23" cy="25" r="4" fill="#e2be90" />
-                <circle cx="55" cy="26" r="4" fill="#dcbcd8" />
+
+              {/* Frame 1: the two of them, cheek to cheek, on a violet evening */}
+              <g transform="translate(0 12) rotate(-2.5)">
+                <rect x="-3" y="-3" width="84" height="96" rx="3" fill="#2b1a12" opacity="0.55" />
+                <rect width="78" height="90" rx="2.5" fill="#f3e6da" stroke="#8a5f45" strokeWidth="3" />
+                <rect x="2.5" y="2.5" width="73" height="85" rx="1.5" fill="none" stroke="#d8c3b0" strokeWidth="1" />
+                <rect x="8" y="8" width="62" height="62" fill="url(#photo-a)" />
+                {/* two heads, catching the print's warm light */}
+                <g>
+                  <ellipse cx="28" cy="40" rx="11.5" ry="12" fill="#d9ab7c" />
+                  <ellipse cx="23" cy="29" rx="4.2" ry="4.2" fill="#d9ab7c" />
+                  <ellipse cx="33" cy="29" rx="4.2" ry="4.2" fill="#d9ab7c" />
+                  <ellipse cx="50" cy="41" rx="11.5" ry="12" fill="#c8a8d4" />
+                  <ellipse cx="45" cy="30" rx="4.2" ry="4.2" fill="#c8a8d4" />
+                  <ellipse cx="55" cy="30" rx="4.2" ry="4.2" fill="#c8a8d4" />
+                  <circle cx="25" cy="38" r="1.5" fill="#3a2a2a" />
+                  <circle cx="32" cy="38" r="1.5" fill="#3a2a2a" />
+                  <circle cx="47" cy="39" r="1.5" fill="#3a2a2a" />
+                  <circle cx="54" cy="39" r="1.5" fill="#3a2a2a" />
+                  <path d="M26 45 q3 2.5 6 0 M48 46 q3 2.5 6 0" stroke="#5b4038" strokeWidth="1.2" fill="none" strokeLinecap="round" />
+                </g>
+                <path d="M8 62 h62 v8 H8 Z" fill="#f7efe6" opacity="0.35" />
               </g>
-              {/* Frame 2: Oval Brass Kiss Memory */}
-              <g transform="translate(106 4)">
-                <ellipse cx="38" cy="44" rx="34" ry="42" fill="#523b5e" stroke="#caa25c" strokeWidth="4" />
-                <circle cx="28" cy="42" r="10" fill="#e2be90" />
-                <circle cx="48" cy="42" r="10" fill="#dcbcd8" />
-                <path d="M36 24 q-4-6-7-1 q-1 4 7 9 q8-5 7-9 q-3-5-7 1" fill="#e59cb4" />
+
+              {/* Frame 2: the oval brass miniature — a kiss, in gold leaf */}
+              <g transform="translate(112 0)">
+                <ellipse cx="38" cy="48" rx="36" ry="44" fill="#3a2a1c" opacity="0.45" />
+                <ellipse cx="38" cy="45" rx="34" ry="42" fill="#523b5e" stroke="#d2a95f" strokeWidth="3.4" />
+                <ellipse cx="38" cy="45" rx="28" ry="36" fill="none" stroke="#f0d79c" strokeWidth="0.9" opacity="0.6" />
+                <ellipse cx="38" cy="45" rx="27" ry="35" fill="url(#photo-b)" />
+                <ellipse cx="29" cy="44" rx="9.5" ry="10.5" fill="#dcae80" />
+                <ellipse cx="47" cy="44" rx="9.5" ry="10.5" fill="#cbaad6" />
+                <path d="M36 27 q-4-6-7.5-1 q-1.5 4.5 7.5 10 q9-5.5 7.5-10 q-3.5-5-7.5 1" fill="#e59cb4" />
+                <path d="M24 52 q4 3 8 0 M44 52 q4 3 8 0" stroke="#5b4038" strokeWidth="1.1" fill="none" strokeLinecap="round" />
+                <circle cx="26" cy="41" r="1.3" fill="#3a2a2a" />
+                <circle cx="32" cy="41" r="1.3" fill="#3a2a2a" />
+                <circle cx="44" cy="41" r="1.3" fill="#3a2a2a" />
+                <circle cx="50" cy="41" r="1.3" fill="#3a2a2a" />
               </g>
-              {/* Frame 3: Starlight Hug */}
-              <g transform="translate(206 16) rotate(3)">
-                <rect width="74" height="68" rx="4" fill="#f1e4d6" stroke="#5d3b28" strokeWidth="4" />
-                <rect x="7" y="7" width="60" height="54" fill="#2c2444" />
-                <ellipse cx="30" cy="38" rx="11" ry="14" fill="#e2be90" />
-                <ellipse cx="44" cy="38" rx="11" ry="14" fill="#dcbcd8" />
+
+              {/* Frame 3: a small square — the two of them under a shared sky */}
+              <g transform="translate(208 22) rotate(2)">
+                <rect x="-2.5" y="-2.5" width="76" height="74" fill="#241812" opacity="0.5" />
+                <rect width="71" height="69" rx="2" fill="#f1e4d6" stroke="#6b4630" strokeWidth="3" />
+                <rect x="7" y="7" width="57" height="55" fill="url(#photo-c)" />
+                <g>
+                  <ellipse cx="27" cy="40" rx="10" ry="12" fill="#d9ab7c" />
+                  <ellipse cx="44" cy="40" rx="10" ry="12" fill="#c8a8d4" />
+                  <circle cx="24" cy="38" r="1.4" fill="#3a2a2a" />
+                  <circle cx="30" cy="38" r="1.4" fill="#3a2a2a" />
+                  <circle cx="41" cy="38" r="1.4" fill="#3a2a2a" />
+                  <circle cx="47" cy="38" r="1.4" fill="#3a2a2a" />
+                  <path d="M24 45 q3 2.4 6 0 M41 45 q3 2.4 6 0" stroke="#5b4038" strokeWidth="1.1" fill="none" strokeLinecap="round" />
+                  <path d="M20 52 q7 -4 14 0 M37 52 q7 -4 14 0" stroke="#8d6f92" strokeWidth="1.2" fill="none" opacity="0.7" />
+                </g>
+              </g>
+
+              {/* picture wire and nails, so the group hangs rather than floats */}
+              <g stroke="#2a2033" strokeWidth="1" opacity="0.5" fill="none">
+                <path d="M42 -14 L39 8 M42 -14 L45 8" />
+                <path d="M150 -22 L150 -4" />
+                <path d="M243 0 L243 20" />
+              </g>
+              <g fill="#5d4869">
+                <circle cx="42" cy="-14" r="1.8" />
+                <circle cx="150" cy="-22" r="1.8" />
+                <circle cx="243" cy="0" r="1.8" />
               </g>
             </g>
 
-            {/* Right Cozy Bookshelf & Potted Plant (Beyond Bed) */}
-            <g transform="translate(1680 480)">
-              <rect x="0" y="0" width="145" height="360" rx="6" fill="#3f2618" stroke="#28160d" strokeWidth="2" />
-              <rect x="12" y="18" width="121" height="82" fill="#2b1910" />
-              <rect x="12" y="116" width="121" height="86" fill="#2b1910" />
-              <rect x="12" y="218" width="121" height="96" fill="#2b1910" />
-              {/* Books */}
-              <rect x="20" y="38" width="14" height="60" fill="#8d667e" />
-              <rect x="36" y="44" width="16" height="54" fill="#b48a78" />
-              <rect x="54" y="34" width="15" height="64" fill="#6f8798" />
-              <rect x="80" y="142" width="16" height="58" fill="#a87686" />
-              <rect x="98" y="135" width="14" height="65" fill="#7c638c" />
+            {/*
+              The bookcase. It used to be a brown rectangle with six books, which
+              is why it read as a prop rather than as furniture: no cornice, no
+              shadow inside the carcass, no rhythm in the spines. Real shelves are
+              mostly about the *gaps* — books leaning, a stack laid flat, a gap
+              left empty because someone took a book out.
+            */}
+            <g transform="translate(1680 470)">
+              {/* floor contact */}
+              <ellipse cx="72" cy="366" rx="86" ry="10" fill="#0b0714" opacity="0.45" />
+              {/* carcass, with its own lit left edge and shadowed right */}
+              <rect x="0" y="0" width="150" height="366" rx="3" fill="#402819" />
+              <rect x="0" y="0" width="150" height="366" rx="3" fill="url(#shelf-wood)" />
+              <rect x="142" y="4" width="8" height="358" fill="#1d1109" opacity="0.5" />
+              {/* cornice */}
+              <rect x="-7" y="-14" width="164" height="18" rx="3" fill="#4b2f1d" stroke="#23140b" strokeWidth="1.4" />
+              <rect x="-4" y="-11" width="158" height="4" fill="#8a5c3a" opacity="0.5" />
+              {/* carcass sides */}
+              <rect x="0" y="4" width="7" height="358" fill="#593a24" />
+              <rect x="143" y="4" width="7" height="358" fill="#311e11" />
+
+              {/* four bays; the top one holds the books, the rest are lived-in */}
+              <rect x="7" y="8" width="136" height="84" fill="#1b1009" />
+              <rect x="7" y="98" width="136" height="84" fill="#1b1009" />
+              <rect x="7" y="188" width="136" height="84" fill="#1b1009" />
+              <rect x="7" y="278" width="136" height="80" fill="#1b1009" />
+              {/* shelf boards, lit along the front edge */}
+              <g fill="#4b2f1d">
+                <rect x="7" y="88" width="136" height="10" />
+                <rect x="7" y="178" width="136" height="10" />
+                <rect x="7" y="268" width="136" height="10" />
+              </g>
+              <g fill="#8a5c3a" opacity="0.45">
+                <rect x="7" y="88" width="136" height="2.5" />
+                <rect x="7" y="178" width="136" height="2.5" />
+                <rect x="7" y="268" width="136" height="2.5" />
+              </g>
+
+              {/* bay 1 — upright spines with gilt bands and one leaning book */}
+              <g>
+                <rect x="16" y="20" width="13" height="68" rx="1.5" fill="#8d667e" />
+                <rect x="16" y="30" width="13" height="2" fill="#e0c3a0" opacity="0.55" />
+                <rect x="16" y="76" width="13" height="2" fill="#e0c3a0" opacity="0.4" />
+                <rect x="31" y="26" width="15" height="62" rx="1.5" fill="#b48a78" />
+                <rect x="31" y="38" width="15" height="1.8" fill="#f0dcc0" opacity="0.4" />
+                <rect x="48" y="18" width="12" height="70" rx="1.5" fill="#6f8798" />
+                <rect x="62" y="24" width="14" height="64" rx="1.5" fill="#8a7d9c" />
+                <g transform="rotate(-11 90 84)">
+                  <rect x="80" y="22" width="13" height="62" rx="1.5" fill="#a87686" />
+                  <rect x="80" y="34" width="13" height="1.8" fill="#f2dfcb" opacity="0.45" />
+                </g>
+                {/* a small brass object where the leaning book leaves a gap */}
+                <circle cx="103" cy="84" r="4" fill="#b9924e" opacity="0.8" />
+              </g>
+
+              {/* bay 2 — a horizontal stack, a candle, and a gap */}
+              <g>
+                <rect x="18" y="140" width="54" height="10" rx="1.5" fill="#7b6172" />
+                <rect x="21" y="130" width="48" height="9" rx="1.5" fill="#96788a" />
+                <rect x="24" y="121" width="42" height="8" rx="1.5" fill="#6d5a7d" />
+                {/* candle in a brass dish */}
+                <rect x="96" y="128" width="11" height="32" rx="2" fill="#f0e2cd" />
+                <rect x="96" y="128" width="11" height="3" rx="1.5" fill="#d8c4aa" />
+                <ellipse cx="101.5" cy="161" rx="14" ry="4" fill="#b9924e" />
+                <ellipse cx="101.5" cy="126" rx="2" ry="3.4" fill="#ffd98a" />
+                <circle cx="101.5" cy="126" r="10" fill="#ffd98a" opacity="0.12" />
+                {/* a small framed photograph, propped */}
+                <g transform="rotate(4 130 152)">
+                  <rect x="120" y="138" width="22" height="26" rx="1.5" fill="#e6d6c4" stroke="#6d4a33" strokeWidth="2" />
+                  <circle cx="131" cy="150" r="5.5" fill="#b79ab4" />
+                </g>
+              </g>
+
+              {/* bay 3 — a plant trailing over the shelf edge */}
+              <g>
+                <path d="M40 262 q-8 -24 4 -40 q10 -14 26 -12 q16 2 18 18 q2 14 -8 22" fill="#4d6b58" opacity="0.9" />
+                <path d="M44 258 q-14 -18 -6 -34" fill="none" stroke="#5f7f6a" strokeWidth="3" />
+                <path d="M78 250 q16 -12 14 -30" fill="none" stroke="#5f7f6a" strokeWidth="2.6" />
+                <ellipse cx="66" cy="228" rx="6" ry="9" transform="rotate(-18 66 228)" fill="#6b8c74" />
+                <ellipse cx="84" cy="240" rx="5" ry="8" transform="rotate(22 84 240)" fill="#5b7a64" />
+                <ellipse cx="50" cy="242" rx="5" ry="8" transform="rotate(-30 50 242)" fill="#6b8c74" />
+                <path d="M52 250 h28 l-4 22 h-20 Z" fill="#a9755f" stroke="#6f4636" strokeWidth="1.4" />
+                <rect x="50" y="246" width="32" height="6" rx="2" fill="#bd8a70" />
+              </g>
+
+              {/* bay 4 — a woven basket and a folded blanket */}
+              <g>
+                <path d="M24 350 q4 -26 26 -26 q22 0 26 26 Z" fill="#8a6a4a" />
+                <path d="M24 350 q4 -26 26 -26 q22 0 26 26" fill="none" stroke="#b08e68" strokeWidth="1.6" opacity="0.7" />
+                <g stroke="#6f5238" strokeWidth="1" opacity="0.5">
+                  <path d="M28 342 h52 M30 334 h48" />
+                </g>
+                <rect x="88" y="326" width="46" height="12" rx="3" fill="#8d7a9c" />
+                <rect x="90" y="316" width="42" height="11" rx="3" fill="#a491b2" />
+                <rect x="92" y="307" width="38" height="10" rx="3" fill="#7d6a8c" />
+              </g>
             </g>
           </g>
+
 
           {/* Subtle Cold Atmosphere Tint */}
           <rect data-node="cold" x="-1200" y="-2400" width="4600" height="4000" fill="#7e9ad4" opacity="0" />
@@ -1205,10 +1859,31 @@ export const CinematicStage = memo(forwardRef<StageHandle, StageProps>(function 
           preserveAspectRatio="none"
         >
           <defs>
-            <linearGradient id="quilt-color" x1="0" y1="0" x2="0" y2="1">
-              <stop stopColor="#b896b0" />
-              <stop offset="1" stopColor="#816180" />
+            {/*
+              The razai's cloth. Denser and deeper than the old pale lilac: a
+              quilt is a heavy winter thing, and at this value the folds below
+              have somewhere to go on both sides of the mid-tone.
+            */}
+            <linearGradient id="quilt-color" gradientUnits="userSpaceOnUse" x1="1180" y1="790" x2="1650" y2="1040">
+              <stop offset="0%" stopColor="#9d7b98" />
+              <stop offset="45%" stopColor="#83637f" />
+              <stop offset="100%" stopColor="#6a4d6a" />
             </linearGradient>
+
+            {/* Light crossing the drape: the crests of the folds catch it. */}
+            <linearGradient id="quilt-fold" gradientUnits="userSpaceOnUse" x1="0" y1="790" x2="0" y2="1040">
+              <stop offset="0%" stopColor="#e8cfdc" stopOpacity="0.34" />
+              <stop offset="30%" stopColor="#e8cfdc" stopOpacity="0.06" />
+              <stop offset="62%" stopColor="#4b3348" stopOpacity="0.12" />
+              <stop offset="100%" stopColor="#2b1c2b" stopOpacity="0.34" />
+            </linearGradient>
+
+            {/* The turn-under: the cloth stops catching light and goes into its own shadow. */}
+            <radialGradient id="quilt-shade" cx="0.5" cy="0.28" r="0.78">
+              <stop offset="0%" stopColor="#2b1c2b" stopOpacity="0" />
+              <stop offset="70%" stopColor="#2b1c2b" stopOpacity="0.10" />
+              <stop offset="100%" stopColor="#1b1119" stopOpacity="0.42" />
+            </radialGradient>
             <linearGradient id="wood-headboard" x1="0" y1="0" x2="0" y2="1">
               <stop stopColor="#653d24" />
               <stop offset="1" stopColor="#412414" />
@@ -1538,9 +2213,29 @@ export const CinematicStage = memo(forwardRef<StageHandle, StageProps>(function 
             </g>
           ))}
 
+          {/* ── THE WINTER RAZAI: ONE SHARED BLANKET ────────────────────────
+              This is a single piece of bedding, not two.
+
+              There is exactly one outline, authored once and reused three times:
+
+                • `quilt-back`  — the whole textile, behind the plushies
+                • `quilt`       — the same outline, clipped to the region below
+                                  the pair's chests, drawn in front of them
+
+              Because both layers share one path, the fabric is continuous
+              through and around the bodies: there is no seam to read as a
+              second blanket, and the paws contact the same cloth the bodies
+              are under.
+
+              What changed is the *surface*. It used to be one flat fill with a
+              diagonal grid, which at any size reads as a pale blob — no weight,
+              no drape, no fold. Real bedding is read almost entirely from its
+              folds: broad valleys where it hangs between two bodies, a rolled
+              hem at the top, short creases where a paw presses in, and quilting
+              that only shows where the cloth turns away from the light.
+          ─────────────────────────────────────────────────────────────────── */}
+
           {/* ── CHARACTER CONTACT SHADOWS ───────────────────────────────────── */}
-          {/* Soft contact shadows: a radial falloff rather than a hard ellipse,
-              so the plushies sit in the room instead of floating above it. */}
           <ellipse data-node="shadowA" rx="78" ry="19" fill="url(#contact-shadow)" opacity="0.9" />
           <ellipse data-node="shadowB" rx="78" ry="19" fill="url(#contact-shadow)" opacity="0.9" />
 
@@ -1550,107 +2245,113 @@ export const CinematicStage = memo(forwardRef<StageHandle, StageProps>(function 
             <BearRig id="b" variant="b" />
           </g>
 
-          {/* ── THE FRONT OF THE ONE QUILT ─────────────────────────────────────
-              The same path as `quilt-back`, drawn after the plushies and clipped
-              to the region below their chests. Sharing geometry is what makes
-              them *inside* one blanket; a separately authored runner is exactly
-              what used to read as a second, floating cloth.
-          ─────────────────────────────────────────────────────────────────── */}
+          {/* ── THE FRONT OF THE ONE QUILT ─────────────────────────────────── */}
           <g data-node="quilt" opacity="0">
             <g clipPath="url(#quilt-front-clip)">
               <path
                 d="M1216 812 Q1300 790 1372 796 Q1448 802 1520 792 Q1584 784 1630 806 Q1656 830 1650 866 Q1642 916 1600 954 Q1546 1000 1476 1022 Q1402 1042 1330 1018 Q1268 996 1244 946 Q1222 896 1236 852 Q1244 826 1216 812 Z"
                 fill="url(#quilt-color)"
-                stroke="#5d4559"
-                strokeWidth="2.8"
+                stroke="#4d3649"
+                strokeWidth="2.4"
                 strokeLinejoin="round"
               />
-              <g clipPath="url(#quilt-clip)" opacity="0.4">
-                <g stroke="#dcbfd0" strokeWidth="1.5" strokeDasharray="6 8" fill="none">
-                  <path d="M1160 700 L1440 1060" />
-                  <path d="M1226 690 L1506 1050" />
-                  <path d="M1292 682 L1572 1042" />
-                  <path d="M1358 676 L1638 1036" />
-                  <path d="M1424 674 L1704 1034" />
-                  <path d="M1160 1040 L1440 690" />
-                  <path d="M1226 1060 L1506 710" />
-                  <path d="M1292 1070 L1572 720" />
-                  <path d="M1358 1080 L1638 730" />
-                  <path d="M1424 1080 L1704 730" />
-                </g>
+              <g clipPath="url(#quilt-clip)">
+                <rect x="1150" y="760" width="540" height="300" fill="url(#quilt-fold)" />
+                <rect x="1150" y="760" width="540" height="300" fill="url(#quilt-shade)" />
               </g>
             </g>
 
-            {/* The rolled fold across their bodies: this is the edge the paws
-                rest on, so it has to read as soft fabric, not a drawn line. */}
+            {/*
+              The rolled fold across their bodies: this is the edge the paws rest
+              on, so it has to read as soft fabric with weight in it — a lit top,
+              a shadowed underside, and a stitch line just below the roll.
+            */}
             <path
-              d="M1226 876 Q1310 854 1386 862 Q1466 870 1540 858 Q1596 850 1640 870"
-              fill="none" stroke="#e6cfdb" strokeWidth="12" strokeLinecap="round" opacity="0.88"
+              d="M1226 876 Q1310 852 1386 860 Q1466 868 1540 856 Q1596 848 1640 868"
+              fill="none" stroke="#5b4359" strokeWidth="16" strokeLinecap="round" opacity="0.55"
             />
             <path
-              d="M1226 876 Q1310 854 1386 862 Q1466 870 1540 858 Q1596 850 1640 870"
-              fill="none" stroke="#a98a9f" strokeWidth="2.1" strokeLinecap="round" opacity="0.4"
+              d="M1226 872 Q1310 848 1386 856 Q1466 864 1540 852 Q1596 844 1640 864"
+              fill="none" stroke="#e3c9d7" strokeWidth="11" strokeLinecap="round" opacity="0.9"
+            />
+            <path
+              d="M1226 870 Q1310 846 1386 854 Q1466 862 1540 850 Q1596 842 1640 862"
+              fill="none" stroke="#fff0f7" strokeWidth="3" strokeLinecap="round" opacity="0.5"
+            />
+            <path
+              d="M1228 884 Q1310 862 1386 870 Q1466 878 1540 866 Q1596 858 1638 878"
+              fill="none" stroke="#8f7189" strokeWidth="1.4" strokeDasharray="5 6" opacity="0.45"
             />
           </g>
 
-          {/* ── THE WINTER RAZAI: ONE SHARED BLANKET ────────────────────────
-              This is a single piece of bedding, not two.
-
-              An earlier version drew a heap behind the pair *and* a separate
-              runner across their laps, and the two shapes never quite met — so
-              the pair appeared to be wearing two overlapping razais. There is
-              now exactly one outline, authored once and reused three times:
-
-                • `quilt-body`  — the whole textile, drawn behind the plushies
-                • `quilt-front` — the same outline, clipped to the region below
-                                  the pair's chests, drawn in front of them
-
-              Because both layers share one path, the fabric is continuous
-              through and around the bodies: there is no seam to read as a
-              second blanket, and the paws contact the same cloth the bodies
-              are under.
-          ─────────────────────────────────────────────────────────────────── */}
+          {/* ── THE BACK OF THE ONE QUILT ──────────────────────────────────── */}
           <g data-node="quilt-back" opacity="0">
             <path
               d="M1216 812 Q1300 790 1372 796 Q1448 802 1520 792 Q1584 784 1630 806 Q1656 830 1650 866 Q1642 916 1600 954 Q1546 1000 1476 1022 Q1402 1042 1330 1018 Q1268 996 1244 946 Q1222 896 1236 852 Q1244 826 1216 812 Z"
               fill="url(#quilt-color)"
-              stroke="#5d4559"
-              strokeWidth="2.8"
+              stroke="#4d3649"
+              strokeWidth="2.4"
               strokeLinejoin="round"
             />
 
-            {/* Padded volume: long soft crests catching light along the upper
-                fold, which is what stops the mass reading as a flat shape. */}
-            <path
-              d="M1248 824 Q1322 802 1400 806 Q1490 810 1564 800 Q1608 794 1638 812"
-              fill="none" stroke="#c8a7bd" strokeWidth="5" strokeLinecap="round" opacity="0.5"
-            />
-            <path
-              d="M1236 868 Q1292 848 1360 854"
-              fill="none" stroke="#b392ab" strokeWidth="3.4" strokeLinecap="round" opacity="0.4"
-            />
+            <g clipPath="url(#quilt-clip)">
+              {/* Broad drape: light lands on every crest, falls into every valley.
+                  This is what gives the mass volume instead of a flat fill. */}
+              <rect x="1150" y="760" width="540" height="300" fill="url(#quilt-fold)" />
+              {/* The underside of the drape, where it turns under toward the bed. */}
+              <rect x="1150" y="760" width="540" height="300" fill="url(#quilt-shade)" />
 
-            {/* Diamond quilting over the whole textile. */}
-            <g clipPath="url(#quilt-clip)" opacity="0.45">
-              <g stroke="#dcbfd0" strokeWidth="1.5" strokeDasharray="6 8" fill="none">
-                <path d="M1160 700 L1440 1060" />
-                <path d="M1226 690 L1506 1050" />
-                <path d="M1292 682 L1572 1042" />
-                <path d="M1358 676 L1638 1036" />
-                <path d="M1424 674 L1704 1034" />
-                <path d="M1160 1040 L1440 690" />
-                <path d="M1226 1060 L1506 710" />
-                <path d="M1292 1070 L1572 720" />
-                <path d="M1358 1080 L1638 730" />
-                <path d="M1424 1080 L1704 730" />
+              {/* Hanging folds — soft, uneven, spaced like cloth rather than a grid. */}
+              <g stroke="#4d3649" strokeWidth="7" strokeLinecap="round" opacity="0.16" fill="none">
+                <path d="M1268 850 Q1256 930 1282 1006" />
+                <path d="M1338 846 Q1332 934 1352 1024" />
+                <path d="M1416 848 Q1418 938 1428 1030" />
+                <path d="M1494 848 Q1502 934 1502 1022" />
+                <path d="M1570 844 Q1586 924 1580 1002" />
+              </g>
+              <g stroke="#d9bccb" strokeWidth="2.6" strokeLinecap="round" opacity="0.22" fill="none">
+                <path d="M1276 850 Q1266 930 1290 1004" />
+                <path d="M1346 846 Q1340 934 1360 1022" />
+                <path d="M1424 848 Q1426 938 1436 1028" />
+                <path d="M1502 848 Q1510 934 1510 1020" />
+                <path d="M1578 844 Q1594 924 1588 1000" />
+              </g>
+
+              {/* Quilting. Fine, low-contrast, and clipped to the cloth — a real
+                  quilt's stitches only catch the eye where the fabric rolls. */}
+              <g stroke="#e0c6d3" strokeWidth="1.1" strokeDasharray="4 7" opacity="0.2" fill="none">
+                <path d="M1170 800 L1440 1050 M1230 790 L1500 1040 M1290 782 L1560 1032 M1350 776 L1620 1026 M1410 772 L1680 1022" />
+                <path d="M1170 1050 L1440 800 M1230 1060 L1500 810 M1290 1070 L1560 820 M1350 1080 L1620 830 M1410 1090 L1680 840" />
+              </g>
+
+              {/* Padded volume along the upper fold. */}
+              <path
+                d="M1248 824 Q1322 802 1400 806 Q1490 810 1564 800 Q1608 794 1638 812"
+                fill="none" stroke="#e2c8d6" strokeWidth="5" strokeLinecap="round" opacity="0.42"
+              />
+              <path
+                d="M1236 868 Q1292 848 1360 854"
+                fill="none" stroke="#c5a5ba" strokeWidth="3.4" strokeLinecap="round" opacity="0.34"
+              />
+
+              {/* Embroidery, low on the drape where a real quilt would carry it. */}
+              <g opacity="0.5">
+                <path
+                  d="M1452 952 q-13-17-21-4 q-3 9 21 23 q24-14 21-23 q-8-13-21 4"
+                  fill="#d8b3c8"
+                />
+                <path
+                  d="M1452 952 q-13-17-21-4 q-3 9 21 23 q24-14 21-23 q-8-13-21 4"
+                  fill="none" stroke="#f0dae6" strokeWidth="1" strokeDasharray="3 4" opacity="0.6"
+                />
               </g>
             </g>
 
-            {/* Embroidery, low on the drape where a real quilt would carry it. */}
-            <path
-              d="M1452 952 q-13-17-21-4 q-3 9 21 23 q24-14 21-23 q-8-13-21 4"
-              fill="#d8b3c8" opacity="0.55"
-            />
+            {/* Creases where the paws press into the cloth. */}
+            <g stroke="#553c50" strokeWidth="2" strokeLinecap="round" opacity="0.2" fill="none">
+              <path d="M1310 900 Q1330 934 1322 968" />
+              <path d="M1452 902 Q1466 938 1460 972" />
+            </g>
           </g>
 
           {/* Thought Cloud Trail Bubbles rising from Mochi's head (Cues 28–29) */}
