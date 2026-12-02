@@ -136,14 +136,20 @@ function pickSafePosition(cueIndex: number, safeZones: SafeBox[]): { leftPct: nu
 export const LyricsDisplay = forwardRef<LyricsHandle>(
   function LyricsDisplay(_, ref) {
     const element = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLSpanElement>(null);
     const previous = useRef<Cue | undefined>(undefined);
     const fills = useRef<HTMLElement[]>([]);
     const visibleRef = useRef(true);
 
     function setCue(cue: Cue | undefined) {
-      const root = element.current!;
+      /*
+       * `data-cue` stays on the *root*: it is the caption's public identity, and
+       * the player suite and the collision probe both read it from
+       * `.lyric-caption`. Only the words move into the inner span.
+       */
+      if (element.current) element.current.dataset.cue = cue?.id ?? "";
+      const root = inner.current!;
       root.replaceChildren();
-      root.dataset.cue = cue?.id ?? "";
       previous.current = cue;
       fills.current = [];
 
@@ -246,8 +252,9 @@ export const LyricsDisplay = forwardRef<LyricsHandle>(
           );
 
           // Half the layout width, expressed as a percentage of the stage.
-          const halfW = (root.offsetWidth / 2 / hostWidth) * 100;
-          const halfH = (root.offsetHeight / 2 / hostHeight) * 100;
+          const measured = inner.current ?? root;
+          const halfW = (measured.offsetWidth / 2 / hostWidth) * 100;
+          const halfH = (measured.offsetHeight / 2 / hostHeight) * 100;
           const xMargin = (MARGIN / hostWidth) * 100;
           const yMargin = (MARGIN / hostHeight) * 100;
 
@@ -278,11 +285,23 @@ export const LyricsDisplay = forwardRef<LyricsHandle>(
           : 1;
         const slideY = reduced ? 0 : (1 - springIn) * 10;
 
+        /*
+         * Fade the *root*, wipe the *words*.
+         *
+         * There is no plate behind the type any more — legibility is carried by
+         * the glyph halo — so the caption is free to arrive by its own light:
+         * the block fades and rises a few pixels while the line itself wipes in
+         * from the left. That reads as a subtitle being struck rather than as a
+         * rectangle sliding open.
+         */
         root.style.opacity = String(opacity);
-        root.style.clipPath =
-          springIn < 0.995
-            ? `inset(0 ${((1 - springIn) * 100).toFixed(1)}% 0 0)`
-            : "none";
+        const wipe = inner.current;
+        if (wipe) {
+          wipe.style.clipPath =
+            springIn < 0.995
+              ? `inset(0 ${((1 - springIn) * 100).toFixed(1)}% 0 0)`
+              : "none";
+        }
         root.style.transform =
           `translate(-50%, -50%) translateY(${slideY.toFixed(1)}px) scale(${(0.96 + springIn * 0.04).toFixed(3)})`;
 
@@ -329,7 +348,19 @@ export const LyricsDisplay = forwardRef<LyricsHandle>(
         data-hidden="false"
         data-zone="upper-left"
         aria-hidden="true"
-      />
+      >
+        {/*
+          The words live in their own element so the entrance can wipe *them*
+          without cutting the scrim.
+
+          The spring-in used to write `clip-path: inset(...)` on the root, and
+          the scrim is a pseudo-element of the root — so during the wipe it was
+          sliced by a hard vertical edge that travelled across the screen,
+          exposing half a smudge before the caption had even arrived. Clipping
+          the inner line leaves the soft scrim to fade in underneath it.
+        */}
+        <span className="lyric-caption-inner" ref={inner} />
+      </div>
     );
   },
 );

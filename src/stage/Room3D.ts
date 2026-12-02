@@ -302,6 +302,75 @@ export function buildModernBedroomQuads(): Quad3D[] {
       stroke: "#36241b",
       strokeWidth: 2,
     },
+    // South Wall: warm picture light washing the art print
+    {
+      id: "south-art-wash",
+      wall: "south",
+      pts: [
+        { x: 400, y: 380, z: D - 20 },
+        { x: 240, y: 380, z: D - 20 },
+        { x: 240, y: 700, z: D - 20 },
+        { x: 400, y: 700, z: D - 20 },
+      ],
+      fill: "#f6c982",
+      opacity: 0.1,
+    },
+    // South Wall: a rug under the lounge chair, tying it to the floor
+    {
+      id: "south-chair-rug",
+      wall: "floor",
+      pts: [
+        { x: 500, y: 3, z: D - 40 },
+        { x: 170, y: 3, z: D - 40 },
+        { x: 170, y: 3, z: D - 300 },
+        { x: 500, y: 3, z: D - 300 },
+      ],
+      fill: "#5d4a58",
+      stroke: "#8a7186",
+      strokeWidth: 1.5,
+      opacity: 0.85,
+    },
+    // East Wall: quilted headboard behind the bed, and the bedding on top of it
+    {
+      id: "east-headboard",
+      wall: "east",
+      pts: [
+        { x: W - 8, y: 150, z: -300 },
+        { x: W - 8, y: 150, z: 260 },
+        { x: W - 8, y: 430, z: 260 },
+        { x: W - 8, y: 430, z: -300 },
+      ],
+      fill: "#4e3a2e",
+      stroke: "#33241b",
+      strokeWidth: 2,
+    },
+    {
+      id: "east-bedding",
+      wall: "east",
+      pts: [
+        { x: W - 350, y: 168, z: -250 },
+        { x: W - 30, y: 168, z: -250 },
+        { x: W - 30, y: 168, z: 210 },
+        { x: W - 350, y: 168, z: 210 },
+      ],
+      fill: "#a988a2",
+      stroke: "#c8a7bd",
+      strokeWidth: 1.5,
+    },
+    // North Wall: the window's own reveal, so the wall reads as built not painted
+    {
+      id: "north-window-reveal",
+      wall: "north",
+      pts: [
+        { x: -420, y: 200, z: -D + 4 },
+        { x: 420, y: 200, z: -D + 4 },
+        { x: 420, y: 720, z: -D + 4 },
+        { x: -420, y: 720, z: -D + 4 },
+      ],
+      fill: "#3b2f49",
+      stroke: "#6b5878",
+      strokeWidth: 3,
+    },
     // West Wall: Modern matte-oak wardrobe panel
     {
       id: "west-wardrobe",
